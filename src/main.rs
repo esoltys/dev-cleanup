@@ -1,5 +1,6 @@
 mod engine;
 mod git;
+mod notify;
 mod procs;
 mod rules;
 mod safety;
@@ -8,7 +9,6 @@ mod winfs;
 use clap::{Parser, Subcommand};
 use engine::PlanOptions;
 use std::path::PathBuf;
-use std::process::Command;
 
 #[derive(Parser)]
 #[command(
@@ -271,10 +271,23 @@ fn print_plan(plan: &engine::Plan, dry_run: bool) {
     );
 }
 
-fn maybe_notify(summary: &str) {
-    let _ = Command::new("toasty")
-        .args([summary, "-t", "Dev Cleanup"])
-        .status();
+fn format_toast_message(report: &engine::Report) -> String {
+    let freed = fmt_bytes(report.estimated_freed_bytes);
+    if report.errors.is_empty() {
+        format!(
+            "Recovered {freed} ({} worktrees, {} orphans, {} branches, {} caches, {} temp files).",
+            report.worktrees_removed,
+            report.orphans_removed,
+            report.branches_deleted,
+            report.caches_removed,
+            report.temp_files_removed,
+        )
+    } else {
+        format!(
+            "Recovered {freed} with {} error(s). See %LOCALAPPDATA%\\dev-cleanup\\logs.",
+            report.errors.len()
+        )
+    }
 }
 
 fn main() {
@@ -315,6 +328,7 @@ fn main() {
             }
             let report = engine::execute(&plan, &rules, opts.include_active);
             let summary = report.summary();
+            let log_result = notify::write_run_log(&report);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&report).unwrap());
             } else {
@@ -330,6 +344,10 @@ fn main() {
                         delta / (1024 * 1024)
                     );
                 }
+                match &log_result {
+                    Ok(p) => println!("Log written to {}", winfs::display_path(p)),
+                    Err(e) => eprintln!("warning: failed to write run log: {e}"),
+                }
                 for s in &report.skipped {
                     println!("  [~] {s}");
                 }
@@ -338,7 +356,7 @@ fn main() {
                 }
             }
             if notify {
-                maybe_notify(&summary);
+                notify::send_toast("Dev Cleanup", &format_toast_message(&report));
             }
             if !report.errors.is_empty() {
                 std::process::exit(1);

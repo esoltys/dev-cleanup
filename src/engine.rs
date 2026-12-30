@@ -501,19 +501,19 @@ fn consider_cache(
     plan: &mut Plan,
 ) {
     let refuse_inside = rules.refuse_inside.get(&rule).cloned().unwrap_or_default();
-    let verdict = safety::evaluate_project_cache(
+    let verdict = safety::evaluate_project_cache(&safety::CacheCheck {
         repo_root,
-        &path,
-        &refuse_inside,
-        &rules.protect,
-        last_act,
-        rules.quiet_hours,
-        opts.include_active,
+        cache_path: &path,
+        refuse_inside: &refuse_inside,
+        protect_patterns: &rules.protect,
+        last_activity: last_act,
+        quiet_hours: rules.quiet_hours,
+        include_active: opts.include_active,
         procs,
-    );
-    let size_bytes = winfs::dir_size(&path);
+    });
     match verdict {
         SafetyVerdict::Allow => {
+            let size_bytes = winfs::dir_size(&path);
             if size_bytes >= opts.min_size_bytes {
                 plan.project_caches.push(CacheItem {
                     repo: repo_name.into(),
@@ -531,7 +531,7 @@ fn consider_cache(
                 category: "cache".into(),
                 path: winfs::display_path(&path),
                 reason,
-                size_bytes,
+                size_bytes: 0,
             });
         }
     }
@@ -744,11 +744,14 @@ fn plan_global(rules: &RuleSet, opts: &PlanOptions, plan: &mut Plan) {
                 continue;
             }
         }
-        let size_bytes = path
-            .as_ref()
-            .filter(|p| p.exists())
-            .map(|p| winfs::dir_size(p))
-            .unwrap_or(0);
+        let size_bytes = if rule.skip_size {
+            0
+        } else {
+            path.as_ref()
+                .filter(|p| p.exists())
+                .map(|p| winfs::dir_size(p))
+                .unwrap_or(0)
+        };
         let action = if rule.delete_contents {
             format!(
                 "delete contents of {}",
@@ -980,16 +983,16 @@ pub fn execute(plan: &Plan, rules: &RuleSet, include_active: bool) -> Report {
     // 4. Project caches (re-verify safety right before deleting!)
     for cache in &plan.project_caches {
         let last_act = git::last_activity(&cache.repo_root);
-        let verdict = safety::evaluate_project_cache(
-            &cache.repo_root,
-            &cache.path,
-            &cache.refuse_inside,
-            &rules.protect,
-            last_act,
-            rules.quiet_hours,
+        let verdict = safety::evaluate_project_cache(&safety::CacheCheck {
+            repo_root: &cache.repo_root,
+            cache_path: &cache.path,
+            refuse_inside: &cache.refuse_inside,
+            protect_patterns: &rules.protect,
+            last_activity: last_act,
+            quiet_hours: rules.quiet_hours,
             include_active,
-            procs.as_ref(),
-        );
+            procs: procs.as_ref(),
+        });
         if let SafetyVerdict::Refuse { reason } = verdict {
             report.skipped.push(format!(
                 "skipped {}: {reason}",
