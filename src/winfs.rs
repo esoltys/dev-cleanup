@@ -430,7 +430,7 @@ mod tests {
         assert!(is_root_path(Path::new(r"C:\")));
         assert!(is_root_path(Path::new(r"C:")));
         assert!(is_root_path(Path::new(r"\\server\share")));
-        assert!(!is_root_path(Path::new(r"C:\Users\ericj\source")));
+        assert!(!is_root_path(Path::new(r"C:\Users\user\source")));
         assert!(!is_root_path(Path::new(r"\\server\share\subdir")));
     }
 
