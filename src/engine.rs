@@ -853,27 +853,39 @@ fn plan_brain(rules: &RuleSet, plan: &mut Plan) {
 
             // 3. <conv-id>\scratch\*
             let scratch_dir = conv_dir.join("scratch");
-            if scratch_dir.is_dir() {
-                let mut stack = vec![scratch_dir];
-                while let Some(dir) = stack.pop() {
-                    let Ok(entries) = fs::read_dir(&dir) else {
-                        continue;
-                    };
-                    for entry in entries.flatten() {
-                        let p = entry.path();
-                        let Ok(meta) = fs::symlink_metadata(&p) else {
-                            continue;
-                        };
-                        if winfs::is_reparse_point(&p) {
-                            continue;
-                        }
-                        if meta.is_dir() {
-                            stack.push(p);
-                        } else if meta.is_file() {
-                            maybe_add_brain_file(&p, cutoff, scratch_min, "scratch", plan);
-                        }
-                    }
-                }
+            if scratch_dir.is_dir() && !winfs::is_reparse_point(&scratch_dir) {
+                scan_scratch_dir(&scratch_dir, cutoff, scratch_min, plan);
+            }
+        }
+    }
+}
+
+/// Walks a conversation's `scratch` directory for stale large files while refusing any
+/// subtree that contains a `.git` entry (directory or worktree pointer file), so cloned
+/// repositories are never partially corrupted.
+fn scan_scratch_dir(scratch_dir: &Path, cutoff: SystemTime, min_bytes: u64, plan: &mut Plan) {
+    let mut stack = vec![scratch_dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if fs::symlink_metadata(dir.join(".git")).is_ok() {
+            plan.refused.push(RefusedItem {
+                category: "brain".into(),
+                path: winfs::display_path(&dir),
+                reason: "contains Git repository".into(),
+                size_bytes: 0,
+            });
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if let Some(sub) = winfs::real_subdir(&entry, &ft) {
+                stack.push(sub);
+            } else if ft.is_file() && !ft.is_symlink() {
+                maybe_add_brain_file(&entry.path(), cutoff, min_bytes, "scratch", plan);
             }
         }
     }
@@ -1064,4 +1076,46 @@ pub fn execute(plan: &Plan, rules: &RuleSet, include_active: bool) -> Report {
 
     report.free_after_bytes = winfs::free_space(&home).ok();
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_scratch_dir_refuses_git_repos_and_selects_regular_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let scratch = tmp.path().join("scratch");
+
+        // Regular stale large file should be selected.
+        let dump = scratch.join("dump.bin");
+        fs::create_dir_all(&scratch).unwrap();
+        fs::write(&dump, vec![0u8; 64]).unwrap();
+
+        // Subtree with .git directory must be refused entirely.
+        let repo = scratch.join("repo");
+        let pack_dir = repo.join(".git").join("objects").join("pack");
+        fs::create_dir_all(&pack_dir).unwrap();
+        fs::write(pack_dir.join("big.pack"), vec![0u8; 128]).unwrap();
+
+        // Subtree with .git file (worktree pointer) must also be refused.
+        let wt = scratch.join("wt");
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join(".git"), b"gitdir: ../.git/worktrees/wt").unwrap();
+        fs::write(wt.join("artifact.bin"), vec![0u8; 128]).unwrap();
+
+        let future_cutoff = SystemTime::now() + Duration::from_secs(60);
+        let mut plan = Plan::default();
+        scan_scratch_dir(&scratch, future_cutoff, 16, &mut plan);
+
+        assert_eq!(plan.brain_files.len(), 1);
+        assert_eq!(plan.brain_files[0].path, dump);
+        assert_eq!(plan.refused.len(), 2);
+        assert!(plan.refused.iter().all(|r| r.category == "brain"));
+        assert!(
+            plan.refused
+                .iter()
+                .all(|r| r.reason == "contains Git repository")
+        );
+    }
 }
