@@ -51,8 +51,8 @@ an individual is officially representing the community in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the repository maintainers through GitHub. All complaints will be
-reviewed and investigated promptly and fairly.
+reported to the repository maintainer (@esoltys) through GitHub. All
+complaints will be reviewed and investigated promptly and fairly.
 
 ## Attribution
 

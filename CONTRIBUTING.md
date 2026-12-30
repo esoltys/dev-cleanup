@@ -34,6 +34,8 @@ For live testing against real repositories, always start with a read-only scan:
 cargo run --release -- scan --offline
 ```
 
+For more details on verification, see [docs/TESTING.md](docs/TESTING.md).
+
 ## Pull Requests
 
 - Work on a feature branch and open a PR against `main`.
