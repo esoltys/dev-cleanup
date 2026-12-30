@@ -122,12 +122,37 @@ pub fn is_root_path(path: &Path) -> bool {
     false
 }
 
-/// Inspects a project cache directory in a single pass, computing its apparent size
+/// Returns `Some(path)` when `entry` is a real directory (not a symlink or NTFS junction).
+fn real_subdir(entry: &fs::DirEntry, ft: &fs::FileType) -> Option<PathBuf> {
+    if !ft.is_dir() || ft.is_symlink() {
+        return None;
+    }
+    let child = entry.path();
+    // Double-check reparse attribute for junctions on Windows when std does not classify them as symlinks.
+    let m = fs::symlink_metadata(&child).ok()?;
+    if meta_is_reparse(&m) {
+        None
+    } else {
+        Some(child)
+    }
+}
+
+/// Inspects a directory in a single pass, optionally computing its apparent size
 /// while checking for nested `.git` entries (files or directories) and `refuse_inside`
 /// relative globs (checked up to depth 4). Stops early on the first refusal condition.
 ///
 /// Never descends into NTFS junctions or symlinks.
 pub fn inspect_cache(dir: &Path, refuse_inside: &[String]) -> CacheInspection {
+    inspect_dir(dir, refuse_inside, true)
+}
+
+/// Returns the relative path of the first nested `.git` entry inside `dir` without
+/// paying per-file metadata syscalls to compute total size.
+pub fn find_nested_git(dir: &Path) -> Option<PathBuf> {
+    inspect_dir(dir, &[], false).nested_git
+}
+
+fn inspect_dir(dir: &Path, refuse_inside: &[String], measure_size: bool) -> CacheInspection {
     let mut inspection = CacheInspection::default();
     let ext = extended_path(dir);
     let Ok(root_meta) = fs::symlink_metadata(&ext) else {
@@ -190,15 +215,10 @@ pub fn inspect_cache(dir: &Path, refuse_inside: &[String]) -> CacheInspection {
             if ft.is_symlink() {
                 continue;
             }
-            if ft.is_dir() {
-                let child = entry.path();
-                // Double-check reparse attribute for junctions on Windows when std does not classify them as symlinks.
-                if let Ok(m) = fs::symlink_metadata(&child)
-                    && !meta_is_reparse(&m)
-                {
-                    stack.push((child, depth + 1));
-                }
-            } else if ft.is_file()
+            if let Some(child) = real_subdir(&entry, &ft) {
+                stack.push((child, depth + 1));
+            } else if measure_size
+                && ft.is_file()
                 && let Ok(m) = entry.metadata()
             {
                 inspection.size_bytes = inspection.size_bytes.saturating_add(m.len());
@@ -237,13 +257,8 @@ pub fn dir_size(path: &Path) -> u64 {
             if ft.is_symlink() {
                 continue;
             }
-            if ft.is_dir() {
-                let entry_path = entry.path();
-                if let Ok(m) = fs::symlink_metadata(&entry_path)
-                    && !meta_is_reparse(&m)
-                {
-                    stack.push(entry_path);
-                }
+            if let Some(entry_path) = real_subdir(&entry, &ft) {
+                stack.push(entry_path);
             } else if ft.is_file()
                 && let Ok(m) = entry.metadata()
             {
@@ -435,18 +450,14 @@ pub fn clean_stale_entries(root: &Path, cutoff: SystemTime, apply: bool) -> Remo
             if ft.is_symlink() {
                 continue;
             }
-            let child = entry.path();
-            if ft.is_dir() {
-                if let Ok(m) = fs::symlink_metadata(&child)
-                    && !meta_is_reparse(&m)
-                {
-                    stack.push(child);
-                }
+            if let Some(child) = real_subdir(&entry, &ft) {
+                stack.push(child);
                 continue;
             }
             if !ft.is_file() {
                 continue;
             }
+            let child = entry.path();
             let Ok(m) = entry.metadata() else {
                 continue;
             };

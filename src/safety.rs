@@ -106,7 +106,7 @@ pub fn remove_protect_mark(repo_root: &Path) -> Result<bool, String> {
 /// Walks `dir` without following reparse points and returns the relative path of the
 /// first nested `.git` directory or file found, if any.
 pub fn find_nested_git_repo(dir: &Path) -> Option<PathBuf> {
-    winfs::inspect_cache(dir, &[]).nested_git
+    winfs::find_nested_git(dir)
 }
 
 /// Returns the first file/dir name inside `dir` matching any name in `refuse_names`.
