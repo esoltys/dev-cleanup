@@ -1,6 +1,6 @@
 [package]
 name = "dev-cleanup"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 description = "Safe, rule-driven Windows developer cleanup tool combining git worktree/branch hygiene with cache safety guards"
 
