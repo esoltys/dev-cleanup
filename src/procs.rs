@@ -136,19 +136,19 @@ mod tests {
             entries: vec![ProcEntry {
                 pid: 42,
                 name: "python.exe".into(),
-                exe_path: r"C:\Users\ericj\source\app\.venv\Scripts\python.exe".into(),
+                exe_path: r"C:\Users\user\source\app\.venv\Scripts\python.exe".into(),
             }],
         };
         assert!(
-            snap.find_user(Path::new(r"C:\Users\ericj\source\app\.venv"))
+            snap.find_user(Path::new(r"C:\Users\user\source\app\.venv"))
                 .is_some()
         );
         assert!(
-            snap.find_user(Path::new(r"C:\Users\ericj\source\app\.venv2"))
+            snap.find_user(Path::new(r"C:\Users\user\source\app\.venv2"))
                 .is_none()
         );
         assert!(
-            snap.find_user(Path::new(r"C:\Users\ericj\source\other\.venv"))
+            snap.find_user(Path::new(r"C:\Users\user\source\other\.venv"))
                 .is_none()
         );
     }
