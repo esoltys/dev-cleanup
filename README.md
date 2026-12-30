@@ -1,6 +1,6 @@
 # dev-cleanup
 
-Safe, rule-driven Windows developer cleanup tool combining Git worktree/branch hygiene with `plonge`-style cache safety guards.
+Safe, rule-driven Windows developer cleanup tool combining Git worktree/branch hygiene with strict cache safety guards (Git ignored/untracked checks, quiet windows, nested-repo refusal, and process-in-use detection).
 
 ## Build & Run
 
