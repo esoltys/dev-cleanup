@@ -24,4 +24,4 @@ cargo build --release
 
 ## License
 
-Private repository.
+MIT License — see [LICENSE](LICENSE).
