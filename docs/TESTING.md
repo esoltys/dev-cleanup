@@ -13,3 +13,10 @@ For safe live verification against real repositories, always start with a read-o
 ```powershell
 cargo run --release -- scan --offline
 ```
+
+## Reference Timings (Windows, 20 repos under `~/source`)
+
+| Phase | Before single-pass | After single-pass |
+| --- | --- | --- |
+| `caches` | 15.63s | 11.74s (-25%) |
+| `global` | 28.53s | 17.01s (-40%) |

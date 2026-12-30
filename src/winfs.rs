@@ -2,10 +2,19 @@
 //! reparse-point/junction safety, read-only attribute clearing, locked-file tolerance,
 //! and volume free-space queries.
 
+use globset::{GlobBuilder, GlobSetBuilder};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+/// Result of a single-pass inspection of a project cache directory.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct CacheInspection {
+    pub size_bytes: u64,
+    pub nested_git: Option<PathBuf>,
+    pub refused_inside: Option<String>,
+}
 
 /// Result of removing a path or its contents.
 /// Locked files are skipped without aborting the rest of the cleanup.
@@ -113,6 +122,93 @@ pub fn is_root_path(path: &Path) -> bool {
     false
 }
 
+/// Inspects a project cache directory in a single pass, computing its apparent size
+/// while checking for nested `.git` entries (files or directories) and `refuse_inside`
+/// relative globs (checked up to depth 4). Stops early on the first refusal condition.
+///
+/// Never descends into NTFS junctions or symlinks.
+pub fn inspect_cache(dir: &Path, refuse_inside: &[String]) -> CacheInspection {
+    let mut inspection = CacheInspection::default();
+    let ext = extended_path(dir);
+    let Ok(root_meta) = fs::symlink_metadata(&ext) else {
+        return inspection;
+    };
+    if meta_is_reparse(&root_meta) || !root_meta.is_dir() {
+        return inspection;
+    }
+
+    let glob_set = if refuse_inside.is_empty() {
+        None
+    } else {
+        let mut builder = GlobSetBuilder::new();
+        for pat in refuse_inside {
+            if let Ok(g) = GlobBuilder::new(&pat.replace('\\', "/"))
+                .case_insensitive(cfg!(windows))
+                .literal_separator(true)
+                .build()
+            {
+                builder.add(g);
+            }
+        }
+        builder.build().ok()
+    };
+
+    let mut stack = vec![(ext.clone(), 0usize)];
+    while let Some((cur, depth)) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&cur) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let check_glob = glob_set.is_some() && depth <= 4;
+
+            if name == ".git" {
+                let child = entry.path();
+                let rel = child.strip_prefix(&ext).unwrap_or(&child);
+                inspection.nested_git = Some(rel.to_path_buf());
+                return inspection;
+            }
+
+            if check_glob {
+                let child = entry.path();
+                let rel = child
+                    .strip_prefix(&ext)
+                    .unwrap_or(&child)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if let Some(set) = &glob_set
+                    && set.is_match(&rel)
+                {
+                    inspection.refused_inside = Some(rel);
+                    return inspection;
+                }
+            }
+
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                let child = entry.path();
+                // Double-check reparse attribute for junctions on Windows when std does not classify them as symlinks.
+                if let Ok(m) = fs::symlink_metadata(&child)
+                    && !meta_is_reparse(&m)
+                {
+                    stack.push((child, depth + 1));
+                }
+            } else if ft.is_file()
+                && let Ok(m) = entry.metadata()
+            {
+                inspection.size_bytes = inspection.size_bytes.saturating_add(m.len());
+            }
+        }
+    }
+
+    inspection
+}
+
 /// Measures apparent size in bytes beneath `path` without descending into
 /// reparse points (junctions or symlinks). Missing/inaccessible paths return 0.
 pub fn dir_size(path: &Path) -> u64 {
@@ -135,16 +231,22 @@ pub fn dir_size(path: &Path) -> u64 {
             continue;
         };
         for entry in entries.flatten() {
-            let entry_path = entry.path();
-            let Ok(m) = fs::symlink_metadata(&entry_path) else {
+            let Ok(ft) = entry.file_type() else {
                 continue;
             };
-            if meta_is_reparse(&m) {
+            if ft.is_symlink() {
                 continue;
             }
-            if m.is_dir() {
-                stack.push(entry_path);
-            } else if m.is_file() {
+            if ft.is_dir() {
+                let entry_path = entry.path();
+                if let Ok(m) = fs::symlink_metadata(&entry_path)
+                    && !meta_is_reparse(&m)
+                {
+                    stack.push(entry_path);
+                }
+            } else if ft.is_file()
+                && let Ok(m) = entry.metadata()
+            {
                 total = total.saturating_add(m.len());
             }
         }
@@ -327,17 +429,27 @@ pub fn clean_stale_entries(root: &Path, cutoff: SystemTime, apply: bool) -> Remo
             continue;
         };
         for entry in entries.flatten() {
-            let child = entry.path();
-            let Ok(m) = fs::symlink_metadata(&child) else {
+            let Ok(ft) = entry.file_type() else {
                 continue;
             };
-            if meta_is_reparse(&m) {
+            if ft.is_symlink() {
                 continue;
             }
-            if m.is_dir() {
-                stack.push(child);
+            let child = entry.path();
+            if ft.is_dir() {
+                if let Ok(m) = fs::symlink_metadata(&child)
+                    && !meta_is_reparse(&m)
+                {
+                    stack.push(child);
+                }
                 continue;
             }
+            if !ft.is_file() {
+                continue;
+            }
+            let Ok(m) = entry.metadata() else {
+                continue;
+            };
             let modified = match m.modified() {
                 Ok(t) => t,
                 Err(_) => continue,
@@ -462,6 +574,34 @@ mod tests {
         assert_eq!(outcome.removed_files, 1);
         assert_eq!(outcome.freed_bytes, 11);
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn inspect_cache_reports_size_nested_git_and_refuse_inside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = tmp.path().join("node_modules");
+        fs::create_dir_all(cache.join("pkg")).unwrap();
+        fs::write(cache.join("pkg").join("index.js"), vec![0u8; 42]).unwrap();
+
+        let clean = inspect_cache(&cache, &["*/rel".into()]);
+        assert_eq!(clean.size_bytes, 42);
+        assert!(clean.nested_git.is_none());
+        assert!(clean.refused_inside.is_none());
+
+        // refuse_inside match stops early and reports relative path
+        fs::create_dir_all(cache.join("dev").join("rel")).unwrap();
+        let refused = inspect_cache(&cache, &["*/rel".into()]);
+        assert_eq!(refused.refused_inside.as_deref(), Some("dev/rel"));
+        fs::remove_dir_all(cache.join("dev")).unwrap();
+
+        // nested .git file (worktree pointer) triggers refusal
+        fs::write(
+            cache.join("pkg").join(".git"),
+            b"gitdir: ../.git/worktrees/x",
+        )
+        .unwrap();
+        let nested = inspect_cache(&cache, &[]);
+        assert_eq!(nested.nested_git.as_deref(), Some(Path::new(r"pkg\.git")));
     }
 
     #[test]

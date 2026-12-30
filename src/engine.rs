@@ -512,8 +512,7 @@ fn consider_cache(
         procs,
     });
     match verdict {
-        SafetyVerdict::Allow => {
-            let size_bytes = winfs::dir_size(&path);
+        SafetyVerdict::Allow { size_bytes } => {
             if size_bytes >= opts.min_size_bytes {
                 plan.project_caches.push(CacheItem {
                     repo: repo_name.into(),
