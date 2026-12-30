@@ -2,10 +2,8 @@
 
 ## Templates
 
-Agents and maintainers use the Markdown templates under `.github/ISSUE_TEMPLATE/`:
-- `bug_report.md`
-- `feature_request.md`
-- `epic.md`
+- **Humans (web UI):** use the YAML issue forms (`bug_report.yml`, `feature_request.yml`) under `.github/ISSUE_TEMPLATE/`. Blank issues are disabled via `config.yml`.
+- **Agents and maintainers:** use the Markdown templates under `.github/ISSUE_TEMPLATE/` (`bug_report.md`, `feature_request.md`, `epic.md`), never the `.yml` forms.
 
 ## Pull Requests
 
