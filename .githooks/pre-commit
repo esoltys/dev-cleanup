@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+set -eu
+
+# Format staged Rust files only, skipping any file that also has unstaged edits.
+if command -v rustfmt >/dev/null 2>&1; then
+  unstaged="$(git diff --name-only)"
+  git diff --cached --name-only --diff-filter=ACMR -- '*.rs' | while IFS= read -r file; do
+    [ -z "$file" ] && continue
+    if printf '%s\n' "$unstaged" | grep -Fxq "$file"; then
+      echo "pre-commit: skipping $file (has unstaged edits)"
+      continue
+    fi
+    rustfmt --edition 2024 "$file"
+    git add -- "$file"
+  done
+fi

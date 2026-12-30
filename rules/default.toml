@@ -1,0 +1,224 @@
+# Default cleanup rules for dev-cleanup (Windows).
+# Override or extend in %APPDATA%\dev-cleanup\rules.toml (or --config <path>).
+
+quiet_hours = 24
+orphan_worktree_age_hours = 24
+flight_max_age_hours = 24
+new_branch_min_age_hours = 24
+temp_max_age_days = 7
+cache_max_age_days = 14
+brain_max_age_days = 7
+brain_log_min_size_mb = 1
+brain_scratch_min_size_mb = 10
+
+# Do not scan inside these directories.
+skip = [".cache", ".git", ".hg", ".jj", ".svn"]
+
+# Checkout protection patterns (gitignore-style; last match wins).
+# Individual checkouts can also be marked with `dev-cleanup protect <path>`.
+protect = []
+
+# Project cache directory names (relative paths with '/' are supported).
+# Every match must be inside a git work tree, git-ignored, contain no tracked files,
+# contain no nested git repository, and not be referenced by a running process.
+names = [
+  ".astro",
+  ".gradle",
+  ".mypy_cache",
+  ".next",
+  ".nox",
+  ".parcel-cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".svelte-kit",
+  ".tox",
+  ".turbo",
+  ".venv",
+  ".zig-cache",
+  "__pycache__",
+  "_build",
+  "bin",
+  "build",
+  "dist",
+  "node_modules",
+  "obj",
+  "target",
+  "tmp/cache",
+  "vendor/bundle",
+  "venv",
+  "zig-cache",
+]
+
+# Match these names only when at least one listed marker file/glob is in the parent directory.
+[beside]
+".zig-cache" = ["build.zig"]
+_build = ["mix.exs"]
+bin = ["*.csproj", "*.fsproj", "*.vbproj"]
+build = [
+  "build.gradle",
+  "build.gradle.kts",
+  "pyproject.toml",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "setup.py",
+]
+dist = ["package.json", "pyproject.toml", "setup.py"]
+obj = ["*.csproj", "*.fsproj", "*.vbproj"]
+target = ["Cargo.toml", "pom.xml"]
+"tmp/cache" = ["config.ru"]
+"vendor/bundle" = ["Gemfile", "gems.rb"]
+venv = ["pyproject.toml", "requirements.txt", "setup.py"]
+zig-cache = ["build.zig"]
+
+# Refuse a project cache match if it contains any entry matching these relative globs.
+[refuse_inside]
+_build = ["*/rel", "*/lib/*/src"]
+
+# ---------------------------------------------------------------------------
+# Global caches (tool-driven or guarded directory cleanup)
+# kind = "prune" runs by default during `clean --global`;
+# kind = "clear" requires `--include-clear` because it may force re-downloads.
+# ---------------------------------------------------------------------------
+
+[[global]]
+id = "uv"
+tool = "uv"
+path = "uv cache dir"
+clean = "uv cache prune"
+kind = "prune"
+
+[[global]]
+id = "cargo-sweep-source"
+tool = "cargo-sweep"
+path = "~/source"
+clean = "cargo-sweep sweep --recursive --time 14 ~/source"
+kind = "prune"
+
+[[global]]
+id = "cargo-sweep-worktrees"
+tool = "cargo-sweep"
+path = "~/.gemini/antigravity/worktrees"
+clean = "cargo-sweep sweep --recursive --time 14 ~/.gemini/antigravity/worktrees"
+kind = "prune"
+
+[[global]]
+id = "pnpm"
+tool = "pnpm"
+path = "pnpm store path"
+clean = "pnpm store prune"
+kind = "prune"
+
+[[global]]
+id = "npm"
+tool = "npm"
+path = "npm config get cache"
+clean = "npm cache clean --force"
+kind = "clear"
+
+[[global]]
+id = "bun"
+tool = "bun"
+path = "bun pm cache"
+clean = "bun pm cache prune"
+kind = "clear"
+check = "bun --version"
+require = '^[0-9]+\.[0-9]+\.[0-9]+'
+refuse = '^(0\.|1\.[0-3]\.|1\.4\.[0-3]([^0-9]|$))'
+refuse_reason = "Bun before 1.4.4 has no cache prune command"
+
+[[global]]
+id = "pip"
+tool = "pip"
+path = "pip cache dir"
+clean = "pip cache purge"
+kind = "clear"
+
+[[global]]
+id = "cargo-registry"
+tool = "cargo"
+path = "~/.cargo"
+path_env = "CARGO_HOME"
+path_subdir = "registry"
+delete_contents = true
+kind = "clear"
+
+[[global]]
+id = "nuget-packages"
+tool = "dotnet"
+path = "dotnet nuget locals global-packages --list"
+path_label = "global-packages"
+clean = "dotnet nuget locals global-packages --clear"
+kind = "clear"
+
+[[global]]
+id = "nuget-http-cache"
+tool = "dotnet"
+path = "dotnet nuget locals http-cache --list"
+path_label = "http-cache"
+clean = "dotnet nuget locals http-cache --clear"
+kind = "clear"
+
+[[global]]
+id = "go-modules"
+tool = "go"
+path = "go env GOMODCACHE"
+clean = "go clean -modcache"
+kind = "clear"
+
+[[global]]
+id = "go-build"
+tool = "go"
+path = "go env GOCACHE"
+clean = "go clean -cache"
+kind = "clear"
+
+# ---------------------------------------------------------------------------
+# Age-based Windows temp & cache directories (mirrors Invoke-DevCleanup.ps1).
+# Only entries older than `max_age_days` are removed; locked files are skipped.
+# Glob patterns in `path` (like %LOCALAPPDATA%\*-updater) expand automatically.
+# ---------------------------------------------------------------------------
+
+[[temp]]
+id = "local-temp"
+path = "%LOCALAPPDATA%\\Temp"
+age = "temp"
+
+[[temp]]
+id = "crash-dumps"
+path = "%LOCALAPPDATA%\\CrashDumps"
+age = "temp"
+
+[[temp]]
+id = "d3d-cache"
+path = "%LOCALAPPDATA%\\D3DSCache"
+age = "temp"
+
+[[temp]]
+id = "npm-cache-tmp"
+path = "%LOCALAPPDATA%\\npm-cache\\_cacache\\tmp"
+age = "temp"
+
+[[temp]]
+id = "app-updaters"
+path = "%LOCALAPPDATA%\\*-updater"
+age = "temp"
+
+[[temp]]
+id = "mozilla-sccache"
+path = "%LOCALAPPDATA%\\Mozilla\\sccache"
+age = "cache"
+
+[[temp]]
+id = "pip-cache-stale"
+path = "%LOCALAPPDATA%\\pip\\cache"
+age = "cache"
+
+[[temp]]
+id = "bun-install-cache-stale"
+path = "~/.bun\\install\\cache"
+age = "cache"
+
+[[temp]]
+id = "nuget-v3-cache-stale"
+path = "%LOCALAPPDATA%\\NuGet\\v3-cache"
+age = "cache"
