@@ -1,6 +1,6 @@
 # dev-cleanup
 
-Safe, rule-driven Windows developer cleanup tool combining Git worktree/branch hygiene with `plonge`-style cache safety guards.
+Safe, rule-driven Windows developer cleanup tool combining Git worktree/branch hygiene with strict cache safety guards (Git ignored/untracked checks, quiet windows, nested-repo refusal, and process-in-use detection).
 
 ## Product Scope
 
@@ -18,7 +18,7 @@ A single Rust CLI binary (`dev-cleanup.exe`) designed for Windows that replaces 
 - `src/main.rs` — thin CLI (`scan`, `clean`, `protect`, `unprotect`, `disk`), JSON output, optional `toasty` notification
 - `src/engine.rs` — two-phase `plan()` → `execute()` orchestrator with TOCTOU re-verification
 - `src/rules.rs` — TOML rule schema, merging, and `%VAR%` / `~` / glob expansion
-- `src/safety.rs` — protection marks (`.git/dev-cleanup-protect` / `.git/plonge-protect`), quiet window, nested `.git` refusal, `refuse_inside` / `refuse_names`
+- `src/safety.rs` — checkout protection marks (`.git/dev-cleanup-protect`; also honors `.git/plonge-protect`), quiet window, nested `.git` refusal, `refuse_inside` / `refuse_names`
 - `src/git.rs` — repository discovery, worktree/branch verdicts, orphan dir detection, Git cache checks
 - `src/procs.rs` — Windows process snapshot (`CreateToolhelp32Snapshot` + `QueryFullProcessImageNameW`)
 - `src/winfs.rs` — `\\?\` extended-length paths, reparse-point/junction-safe sizing & deletion, `GetDiskFreeSpaceExW`

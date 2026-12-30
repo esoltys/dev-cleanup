@@ -1,6 +1,6 @@
 //! Rule loading and merging from embedded `rules/default.toml` plus optional user TOML overrides.
 //!
-//! Merging semantics match `plonge`:
+//! Merging semantics:
 //! - Scalar thresholds override defaults when present.
 //! - `names`, `skip`, and `protect` append to defaults (deduplicated).
 //! - `beside` and `refuse_inside` replace the default entry for that directory name.
