@@ -93,6 +93,7 @@ tool = "cargo-sweep"
 path = "~/source"
 clean = "cargo-sweep sweep --recursive --time 14 ~/source"
 kind = "prune"
+skip_size = true
 
 [[global]]
 id = "cargo-sweep-worktrees"
@@ -100,6 +101,7 @@ tool = "cargo-sweep"
 path = "~/.gemini/antigravity/worktrees"
 clean = "cargo-sweep sweep --recursive --time 14 ~/.gemini/antigravity/worktrees"
 kind = "prune"
+skip_size = true
 
 [[global]]
 id = "pnpm"

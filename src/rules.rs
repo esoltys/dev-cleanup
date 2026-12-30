@@ -48,6 +48,9 @@ pub struct GlobalRule {
     pub refuse: Option<String>,
     #[serde(default)]
     pub refuse_reason: Option<String>,
+    /// Skip measuring the directory size at `path` (e.g. for recursive sweep roots like ~/source).
+    #[serde(default)]
+    pub skip_size: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -153,6 +153,7 @@ pub fn dir_size(path: &Path) -> u64 {
 }
 
 /// Clears the read-only attribute on a file or directory when present.
+#[allow(clippy::permissions_set_readonly_false)]
 fn clear_readonly(path: &Path) {
     if let Ok(meta) = fs::symlink_metadata(path) {
         let mut perms = meta.permissions();

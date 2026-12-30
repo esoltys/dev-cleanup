@@ -113,17 +113,20 @@ pub fn find_nested_git_repo(dir: &Path) -> Option<PathBuf> {
             continue;
         };
         for entry in entries.flatten() {
-            let child = entry.path();
             let name = entry.file_name();
             if name == ".git" {
+                let child = entry.path();
                 let rel = child.strip_prefix(&ext).unwrap_or(&child);
                 return Some(rel.to_path_buf());
             }
-            let Ok(meta) = fs::symlink_metadata(&child) else {
+            let Ok(ft) = entry.file_type() else {
                 continue;
             };
-            if meta.is_dir() && !winfs::is_reparse_point(&child) {
-                stack.push(child);
+            if ft.is_dir() && !ft.is_symlink() {
+                let child = entry.path();
+                if !winfs::is_reparse_point(&child) {
+                    stack.push(child);
+                }
             }
         }
     }
@@ -211,17 +214,28 @@ pub fn find_refused_name(dir: &Path, refuse_names: &[String]) -> Option<String> 
     None
 }
 
+/// Parameters for evaluating whether a project cache directory may be deleted.
+pub struct CacheCheck<'a> {
+    pub repo_root: &'a Path,
+    pub cache_path: &'a Path,
+    pub refuse_inside: &'a [String],
+    pub protect_patterns: &'a [String],
+    pub last_activity: Option<SystemTime>,
+    pub quiet_hours: u64,
+    pub include_active: bool,
+    pub procs: Option<&'a ProcSnapshot>,
+}
+
 /// Evaluates all safety preconditions for deleting a project cache directory.
-pub fn evaluate_project_cache(
-    repo_root: &Path,
-    cache_path: &Path,
-    refuse_inside: &[String],
-    protect_patterns: &[String],
-    last_activity: Option<SystemTime>,
-    quiet_hours: u64,
-    include_active: bool,
-    procs: Option<&ProcSnapshot>,
-) -> SafetyVerdict {
+pub fn evaluate_project_cache(check: &CacheCheck<'_>) -> SafetyVerdict {
+    let repo_root = check.repo_root;
+    let cache_path = check.cache_path;
+    let refuse_inside = check.refuse_inside;
+    let protect_patterns = check.protect_patterns;
+    let last_activity = check.last_activity;
+    let quiet_hours = check.quiet_hours;
+    let include_active = check.include_active;
+    let procs = check.procs;
     if let Some(prot) = checkout_protection(repo_root, protect_patterns) {
         return SafetyVerdict::Refuse {
             reason: format!("protected checkout ({})", prot.reason),
