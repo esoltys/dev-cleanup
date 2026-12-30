@@ -6,7 +6,7 @@
 
 use crate::procs::ProcSnapshot;
 use crate::winfs;
-use globset::{GlobBuilder, GlobSetBuilder};
+use globset::GlobBuilder;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -16,7 +16,7 @@ const PLONGE_PROTECT_MARK: &str = "plonge-protect";
 
 #[derive(Debug, Clone)]
 pub enum SafetyVerdict {
-    Allow,
+    Allow { size_bytes: u64 },
     Refuse { reason: String },
 }
 
@@ -106,80 +106,7 @@ pub fn remove_protect_mark(repo_root: &Path) -> Result<bool, String> {
 /// Walks `dir` without following reparse points and returns the relative path of the
 /// first nested `.git` directory or file found, if any.
 pub fn find_nested_git_repo(dir: &Path) -> Option<PathBuf> {
-    let ext = winfs::extended_path(dir);
-    let mut stack = vec![ext.clone()];
-    while let Some(cur) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&cur) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if name == ".git" {
-                let child = entry.path();
-                let rel = child.strip_prefix(&ext).unwrap_or(&child);
-                return Some(rel.to_path_buf());
-            }
-            let Ok(ft) = entry.file_type() else {
-                continue;
-            };
-            if ft.is_dir() && !ft.is_symlink() {
-                let child = entry.path();
-                if !winfs::is_reparse_point(&child) {
-                    stack.push(child);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Returns the first relative path inside `dir` matching any glob in `patterns`.
-pub fn find_refused_inside(dir: &Path, patterns: &[String]) -> Option<String> {
-    if patterns.is_empty() {
-        return None;
-    }
-    let mut builder = GlobSetBuilder::new();
-    for pat in patterns {
-        if let Ok(g) = GlobBuilder::new(&pat.replace('\\', "/"))
-            .case_insensitive(cfg!(windows))
-            .literal_separator(true)
-            .build()
-        {
-            builder.add(g);
-        }
-    }
-    let Ok(set) = builder.build() else {
-        return None;
-    };
-
-    let ext = winfs::extended_path(dir);
-    let mut stack = vec![(ext.clone(), 0usize)];
-    while let Some((cur, depth)) = stack.pop() {
-        if depth > 4 {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&cur) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let child = entry.path();
-            let rel = child
-                .strip_prefix(&ext)
-                .unwrap_or(&child)
-                .to_string_lossy()
-                .replace('\\', "/");
-            if set.is_match(&rel) {
-                return Some(rel);
-            }
-            let Ok(meta) = fs::symlink_metadata(&child) else {
-                continue;
-            };
-            if meta.is_dir() && !winfs::is_reparse_point(&child) {
-                stack.push((child, depth + 1));
-            }
-        }
-    }
-    None
+    winfs::find_nested_git(dir)
 }
 
 /// Returns the first file/dir name inside `dir` matching any name in `refuse_names`.
@@ -198,16 +125,18 @@ pub fn find_refused_name(dir: &Path, refuse_names: &[String]) -> Option<String> 
             continue;
         };
         for entry in entries.flatten() {
-            let child = entry.path();
             let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
             if targets.contains(&fname) {
                 return Some(entry.file_name().to_string_lossy().into_owned());
             }
-            let Ok(meta) = fs::symlink_metadata(&child) else {
+            let Ok(ft) = entry.file_type() else {
                 continue;
             };
-            if meta.is_dir() && !winfs::is_reparse_point(&child) {
-                stack.push(child);
+            if ft.is_dir() && !ft.is_symlink() {
+                let child = entry.path();
+                if !winfs::is_reparse_point(&child) {
+                    stack.push(child);
+                }
             }
         }
     }
@@ -293,17 +222,20 @@ pub fn evaluate_project_cache(check: &CacheCheck<'_>) -> SafetyVerdict {
         return SafetyVerdict::Refuse { reason };
     }
 
-    if let Some(rel) = find_refused_inside(cache_path, refuse_inside) {
+    let inspection = winfs::inspect_cache(cache_path, refuse_inside);
+    if let Some(rel) = inspection.refused_inside {
         return SafetyVerdict::Refuse {
             reason: format!("contains protected entry {rel}"),
         };
     }
 
-    if let Some(nested) = find_nested_git_repo(cache_path) {
+    if let Some(nested) = inspection.nested_git {
         return SafetyVerdict::Refuse {
             reason: format!("contains nested Git repository at {}", nested.display()),
         };
     }
 
-    SafetyVerdict::Allow
+    SafetyVerdict::Allow {
+        size_bytes: inspection.size_bytes,
+    }
 }
