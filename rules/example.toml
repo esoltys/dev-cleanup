@@ -1,0 +1,36 @@
+# Example user configuration for dev-cleanup.
+#
+# Copy this file to:
+#   %APPDATA%\dev-cleanup\rules.toml
+# Or pass it explicitly with:
+#   dev-cleanup --config path\to\rules.toml scan
+#
+# Merging semantics (layered on top of the embedded rules/default.toml):
+# - Scalar thresholds override defaults when set.
+# - `names`, `skip`, and `protect` append to defaults (deduplicated).
+# - `beside` and `refuse_inside` replace the default entry for that directory name.
+# - `global` and `temp` rules replace a default rule with the same `id`, or append new ones.
+
+# Optional threshold overrides (commented out to keep built-in defaults):
+# quiet_hours = 48
+# temp_max_age_days = 14
+# cache_max_age_days = 30
+# brain_max_age_days = 14
+
+# Protect matching checkouts from project cache deletion (gitignore-style; last match wins).
+# protect = [
+#   "C:/Users/you/source/critical-*",
+#   "!C:/Users/you/source/critical-sandbox",
+# ]
+
+# Add extra project cache directory names and optional marker files:
+# names = [".build-cache"]
+#
+# [beside]
+# ".build-cache" = ["build.toml"]
+
+# Override or add a temp directory rule by `id`:
+# [[temp]]
+# id = "local-temp"
+# path = "%LOCALAPPDATA%\\Temp"
+# age = "temp"

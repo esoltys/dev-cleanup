@@ -13,6 +13,10 @@ cargo build --release
 .\target\release\dev-cleanup.exe protect C:\path\to\repo --note "service checkout"
 ```
 
+## Configuration
+
+Built-in rules are embedded from [rules/default.toml](rules/default.toml). To override or extend them, create `%APPDATA%\dev-cleanup\rules.toml` (or pass `--config <path>`). See [rules/example.toml](rules/example.toml) for a commented starter file and merging rules.
+
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
