@@ -123,7 +123,7 @@ pub fn is_root_path(path: &Path) -> bool {
 }
 
 /// Returns `Some(path)` when `entry` is a real directory (not a symlink or NTFS junction).
-fn real_subdir(entry: &fs::DirEntry, ft: &fs::FileType) -> Option<PathBuf> {
+pub(crate) fn real_subdir(entry: &fs::DirEntry, ft: &fs::FileType) -> Option<PathBuf> {
     if !ft.is_dir() || ft.is_symlink() {
         return None;
     }
